@@ -6,7 +6,10 @@ name: Release
 on:
   push:
     tags: ["v*"]
-  # A manual run builds both versions without publishing anything.
+    # Changes to this file on a branch are test-built, without publishing.
+    branches: ["**"]
+    paths: [".github/workflows/release.yml"]
+  # A manual run also builds both versions without publishing anything.
   workflow_dispatch:
 
 permissions:
