@@ -1,0 +1,84 @@
+name: Release
+
+# Pushing a tag such as v1.4.0 builds the macOS and Windows versions and
+# publishes them as a GitHub release, using .github/release-notes/<tag>.md
+# as the description.
+on:
+  push:
+    tags: ["v*"]
+  # A manual run builds both versions without publishing anything.
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build FileCleaner.app
+        run: |
+          ./build-macos.sh
+          sw_vers -productVersion | cut -d. -f1 > dist/min-macos.txt
+      - name: Launch test
+        run: |
+          sudo mv "$(brew --prefix)/lib" "$(brew --prefix)/lib.hidden"
+          ./dist/FileCleaner.app/Contents/MacOS/FileCleaner > launch.log 2>&1 &
+          pid=$!
+          sleep 15
+          if kill -0 "$pid" 2>/dev/null; then kill "$pid"; status=0; else status=1; fi
+          sudo mv "$(brew --prefix)/lib.hidden" "$(brew --prefix)/lib"
+          cat launch.log
+          [ $status -eq 0 ] || echo "::error::The app exited during startup."
+          exit $status
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: |
+            dist/FileCleaner-macos-*.zip
+            dist/min-macos.txt
+
+  windows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Flatpak
+        run: |
+          # Ubuntu blocks the unprivileged user namespaces Flatpak's sandbox needs.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          sudo apt-get update -q
+          sudo apt-get install -y -q flatpak
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+      - name: Build FileCleaner.exe
+        run: ./build-windows.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/FileCleaner-windows-x64.zip
+
+  release:
+    needs: [macos, windows]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          notes=".github/release-notes/$TAG.md"
+          if [ ! -f "$notes" ]; then
+            echo "::error::$notes does not exist."
+            exit 1
+          fi
+          sed "s/@MIN_MACOS@/$(cat assets/min-macos.txt)/g" "$notes" > notes.md
+          gh release create "$TAG" assets/*.zip \
+            --title "File Cleaner ${TAG#v}" \
+            --notes-file notes.md \
+            --verify-tag

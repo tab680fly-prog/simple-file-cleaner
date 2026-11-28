@@ -13,7 +13,7 @@ namespace fc {
 
 namespace {
 
-constexpr const char *APP_VERSION = "1.3.0";
+constexpr const char *APP_VERSION = "1.4.0";
 
 // Categories with more entries than this are collapsed into an expander
 // row so a deep scan with hundreds of hits stays readable.

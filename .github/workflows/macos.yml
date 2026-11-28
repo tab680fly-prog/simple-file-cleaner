@@ -2,6 +2,8 @@ name: macOS build
 
 on:
   push:
+    # Branch pushes only: release tags are built by release.yml.
+    branches: ["**"]
     paths:
       - "src/**"
       - "CMakeLists.txt"

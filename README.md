@@ -84,7 +84,9 @@ Settings are stored in `%APPDATA%\FileCleaner` and scan history in `%LOCALAPPDAT
 
 ### macOS
 
-Build the Mac version on a Mac with [Homebrew](https://brew.sh) installed:
+Download `FileCleaner-macos-arm64.zip` from the [latest release](https://github.com/tab680fly-prog/simple-file-cleaner/releases/latest), unzip it and drag `FileCleaner.app` into Applications. It is built for Macs with Apple silicon; the release notes say which version of macOS it needs.
+
+To build it yourself instead (for example on an Intel Mac or an older version of macOS), use a Mac with [Homebrew](https://brew.sh) installed:
 
 ```bash
 ./build-macos.sh
