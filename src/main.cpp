@@ -72,6 +72,7 @@ void on_activate(GApplication *app, gpointer) {
 }  // namespace
 
 int main(int argc, char **argv) {
+    fc::prepare_bundle_environment();
     AdwApplication *app =
         adw_application_new("io.github.filecleaner", G_APPLICATION_DEFAULT_FLAGS);
     g_signal_connect(app, "activate", G_CALLBACK(on_activate), nullptr);

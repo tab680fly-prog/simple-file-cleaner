@@ -20,6 +20,13 @@ const std::vector<std::pair<std::string, std::string>> SCAN_CATEGORIES = {
     {"browser_cache", "Browser caches (Chrome, Edge, Firefox, Brave)"},
     {"pkg_cache", "Package manager caches (pip, npm, Yarn, NuGet)"},
     {"logs", "Crash dumps and error reports"},
+#elif defined(__APPLE__)
+    {"trash", "Trash"},
+    {"browser_cache", "Browser caches (Safari, Chrome, Firefox, Edge, Brave)"},
+    {"app_caches", "Application caches (~/Library/Caches)"},
+    {"pkg_cache", "Package manager caches (Homebrew, pip, npm, Yarn, CocoaPods)"},
+    {"xcode", "Xcode build data and device support files"},
+    {"logs", "Old logs and crash reports"},
 #else
     {"trash", "Trash"},
     {"thumbs", "Thumbnail cache"},

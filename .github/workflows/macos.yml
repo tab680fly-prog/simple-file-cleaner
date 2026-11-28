@@ -1,0 +1,68 @@
+name: macOS build
+
+on:
+  push:
+    paths:
+      - "src/**"
+      - "CMakeLists.txt"
+      - "build-macos.sh"
+      - "io.github.filecleaner.svg"
+      - ".github/workflows/macos.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build FileCleaner.app
+        run: ./build-macos.sh
+
+      - name: Check that only bundled libraries are used
+        run: |
+          set -e
+          bad=0
+          for f in dist/FileCleaner.app/Contents/MacOS/FileCleaner \
+                   dist/FileCleaner.app/Contents/Frameworks/* \
+                   dist/FileCleaner.app/Contents/Resources/lib/gdk-pixbuf-2.0/2.10.0/loaders/*; do
+            if otool -L "$f" | tail -n +2 | grep -E "$(brew --prefix)|/usr/local/(opt|Cellar)"; then
+              echo "::error::$f links to a Homebrew library outside the app"
+              bad=1
+            fi
+          done
+          exit $bad
+
+      - name: Launch test
+        run: |
+          # Hide the Homebrew libraries, so the test fails if the app still
+          # needs any of them.
+          sudo mv "$(brew --prefix)/lib" "$(brew --prefix)/lib.hidden"
+          ./dist/FileCleaner.app/Contents/MacOS/FileCleaner > launch.log 2>&1 &
+          pid=$!
+          sleep 15
+          screencapture -x screenshot.png || true
+          if kill -0 "$pid" 2>/dev/null; then
+            echo "The app is still running after 15 seconds."
+            kill "$pid"
+            status=0
+          else
+            echo "::error::The app exited during startup."
+            status=1
+          fi
+          sudo mv "$(brew --prefix)/lib.hidden" "$(brew --prefix)/lib"
+          echo "---- app output ----"
+          cat launch.log
+          exit $status
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FileCleaner-macos
+          path: dist/FileCleaner-macos-*.zip
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: launch-screenshot
+          path: screenshot.png
+          if-no-files-found: ignore

@@ -3,3 +3,4 @@ build-dir/
 compile_commands.json
 .win-build/
 dist/
+build-macos/

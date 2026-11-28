@@ -22,6 +22,11 @@ void open_in_files(const fs::path &path) {
     // Opens Explorer with the item selected.
     std::wstring args = L"/select,\"" + path.wstring() + L"\"";
     ShellExecuteW(nullptr, L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
+#elif defined(__APPLE__)
+    // Opens a Finder window with the item selected.
+    const std::string p = path_str(path);
+    const char *argv[] = {"/usr/bin/open", "-R", p.c_str(), nullptr};
+    g_spawn_async(nullptr, const_cast<char **>(argv), nullptr, G_SPAWN_DEFAULT, nullptr, nullptr, nullptr, nullptr);
 #else
     std::error_code ec;
     fs::path parent = fs::is_directory(path, ec) ? path : path.parent_path();
@@ -107,7 +112,7 @@ FileRow::FileRow(FileEntry &entry, ToggleCb on_toggle) {
     GtkWidget *open_btn = gtk_button_new_from_icon_name("folder-open-symbolic");
     gtk_widget_set_valign(open_btn, GTK_ALIGN_CENTER);
     gtk_widget_add_css_class(open_btn, "flat");
-    gtk_widget_set_tooltip_text(open_btn, "Show in File Manager");
+    gtk_widget_set_tooltip_text(open_btn, IS_MACOS ? "Show in Finder" : "Show in File Manager");
     g_signal_connect(open_btn, "clicked", G_CALLBACK(on_open_clicked), ctx);
     adw_action_row_add_suffix(ADW_ACTION_ROW(row_), open_btn);
 }

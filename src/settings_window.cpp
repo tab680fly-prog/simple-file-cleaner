@@ -211,6 +211,7 @@ void SettingsWindow::build() {
     adw_preferences_group_add(
         custom_add_group,
         make_add_row(IS_WINDOWS ? "Add a location (for example, %LOCALAPPDATA%\\Example\\Cache)"
+                     : IS_MACOS ? "Add a location (for example, ~/Library/Caches/Example)"
                                 : "Add a location (for example, ~/.cache/example)", &custom_entry_,
                      G_CALLBACK(+[](SettingsWindow *self) {
                          std::string text = gtk_editable_get_text(GTK_EDITABLE(self->custom_entry_));
@@ -405,6 +406,7 @@ void SettingsWindow::add_custom_path(const std::string &path) {
     if (norm.empty()) return;
     if (!path_from(norm).is_absolute()) {
         toast(IS_WINDOWS ? "Enter a full path, such as %LOCALAPPDATA%\\Example\\Cache"
+              : IS_MACOS ? "Enter a full path, such as ~/Library/Caches/Example"
                          : "Enter a full path, such as ~/.cache/example");
         return;
     }

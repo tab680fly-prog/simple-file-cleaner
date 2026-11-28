@@ -45,11 +45,13 @@ DeleteResult delete_direct(const std::vector<fs::path> &paths) {
     return result;
 }
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
 
 DeleteResult delete_with_pkexec(const std::vector<fs::path> &paths) {
-    // There is no pkexec on Windows; elevation requires restarting the
-    // whole application as an administrator.
+    // There is no pkexec on Windows or macOS. On Windows, elevation requires
+    // restarting the whole application as an administrator; on macOS, items
+    // in the home folder that cannot be deleted are almost always blocked by
+    // privacy protections (Full Disk Access), which root does not bypass.
     DeleteResult result;
     for (const auto &p : paths) result.errors.push_back(display_path(p) + ": Access denied.");
     return result;

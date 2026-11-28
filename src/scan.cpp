@@ -21,7 +21,7 @@ std::string lower(std::string s) {
     return s;
 }
 
-bool ends_with(const std::string &s, const std::string &suffix) {
+[[maybe_unused]] bool ends_with(const std::string &s, const std::string &suffix) {
     return s.size() >= suffix.size() && s.compare(s.size() - suffix.size(), suffix.size(), suffix) == 0;
 }
 
@@ -308,6 +308,94 @@ void scan_platform(const Settings &settings, const ProgressCb &progress, const C
     emit_dir_targets(targets, settings, progress, emit, cancel);
 }
 
+#elif defined(__APPLE__)
+
+void scan_platform(const Settings &settings, const ProgressCb &progress, const CategoryCb &emit,
+                   CancelToken &cancel) {
+    const fs::path home = home_dir();
+    const fs::path library = home / "Library";
+    const fs::path caches = library / "Caches";
+
+    if (settings.cat_on("trash")) {
+        if (progress) progress("Examining the Trash…");
+        emit_children("trash", "Trash", "Items in the Trash", "user-trash-symbolic", trash_dirs(), settings, progress,
+                      emit, cancel);
+    }
+    if (cancel.is_cancelled()) return;
+
+    std::vector<DirTarget> targets = {
+        {"browser_cache", "browser_safari", "Safari cache", "", "web-browser-symbolic", caches / "com.apple.Safari"},
+        {"browser_cache", "browser_chrome", "Chrome cache", "", "web-browser-symbolic", caches / "Google" / "Chrome"},
+        {"browser_cache", "browser_edge", "Microsoft Edge cache", "", "web-browser-symbolic",
+         caches / "Microsoft Edge"},
+        {"browser_cache", "browser_brave", "Brave cache", "", "web-browser-symbolic",
+         caches / "BraveSoftware" / "Brave-Browser"},
+        {"browser_cache", "browser_chromium", "Chromium cache", "", "web-browser-symbolic", caches / "Chromium"},
+        {"browser_cache", "browser_firefox", "Firefox cache", "", "web-browser-symbolic", caches / "Firefox"},
+
+        {"pkg_cache", "homebrew", "Homebrew cache", "", "package-x-generic-symbolic", caches / "Homebrew"},
+        {"pkg_cache", "pip", "pip cache", "", "package-x-generic-symbolic", caches / "pip"},
+        {"pkg_cache", "npm", "npm cache", "", "package-x-generic-symbolic", home / ".npm" / "_cacache"},
+        {"pkg_cache", "yarn", "Yarn cache", "", "package-x-generic-symbolic", caches / "Yarn"},
+        {"pkg_cache", "cocoapods", "CocoaPods cache", "", "package-x-generic-symbolic", caches / "CocoaPods"},
+
+        // Xcode regenerates all of these. Archives are deliberately not
+        // included: they hold the builds (and debug symbols) of released apps.
+        {"xcode", "xcode_derived", "Xcode DerivedData", "", "code-symbolic",
+         library / "Developer" / "Xcode" / "DerivedData"},
+        {"xcode", "xcode_ios_support", "iOS device support files", "", "phone-symbolic",
+         library / "Developer" / "Xcode" / "iOS DeviceSupport"},
+        {"xcode", "xcode_watchos_support", "watchOS device support files", "", "phone-symbolic",
+         library / "Developer" / "Xcode" / "watchOS DeviceSupport"},
+        {"xcode", "xcode_tvos_support", "tvOS device support files", "", "phone-symbolic",
+         library / "Developer" / "Xcode" / "tvOS DeviceSupport"},
+        {"xcode", "xcode_visionos_support", "visionOS device support files", "", "phone-symbolic",
+         library / "Developer" / "Xcode" / "visionOS DeviceSupport"},
+        {"xcode", "xcode_sim_caches", "Simulator caches", "", "code-symbolic",
+         library / "Developer" / "CoreSimulator" / "Caches"},
+    };
+    emit_dir_targets(targets, settings, progress, emit, cancel);
+    if (cancel.is_cancelled()) return;
+
+    // The remaining folders in ~/Library/Caches, one per application.
+    // Apple's own caches are left alone: several (iCloud and CloudKit in
+    // particular) hold sync state rather than disposable data.
+    if (settings.cat_on("app_caches")) {
+        static const std::set<std::string> covered = {
+            "com.apple.safari", "google",   "microsoft edge", "bravesoftware", "chromium",
+            "firefox",          "homebrew", "pip",            "yarn",          "cocoapods",
+            "cloudkit",         "io.github.filecleaner",
+        };
+        std::vector<fs::path> app_caches;
+        for (const auto &d : list_dir(caches)) {
+            const std::string name = lower(path_str(d.filename()));
+            if (covered.count(name) || starts_with(name, "com.apple.") || starts_with(name, "group.com.apple.") ||
+                is_link(d) || settings.path_excluded(d))
+                continue;
+            app_caches.push_back(d);
+        }
+        if (progress) progress("Examining application caches…");
+        auto cache_sizes = dir_size_many(app_caches, progress, cancel);
+        std::vector<FileEntry> entries;
+        for (auto &[path, sz] : cache_sizes)
+            if (sz > (5u << 20)) entries.push_back({path, sz, true});
+        if (!entries.empty())
+            emit({"app_caches", "Application caches", "Folders in ~/Library/Caches", "package-x-generic-symbolic",
+                  std::move(entries)});
+    }
+    if (cancel.is_cancelled()) return;
+
+    if (settings.cat_on("logs")) {
+        if (progress) progress("Examining logs…");
+        emit_children("logs", "Logs and crash reports", "~/Library/Logs — items unused for 7 days or more",
+                      "text-x-generic-symbolic", {library / "Logs", library / "Logs" / "DiagnosticReports"}, settings,
+                      progress, emit, cancel, [](const fs::path &item) {
+                          return path_str(item.filename()) != "DiagnosticReports" &&
+                                 older_than(item, std::chrono::hours(7 * 24));
+                      });
+    }
+}
+
 #else
 
 void scan_platform(const Settings &settings, const ProgressCb &progress, const CategoryCb &emit,
@@ -414,6 +502,11 @@ const std::set<std::string> DEEP_SKIP_DIRS = {
     // Windows: per-user application data (its caches are covered by quick
     // scan) and the legacy compatibility junctions in the profile folder.
     "AppData", "Application Data", "Local Settings", "$Recycle.Bin",
+#ifdef __APPLE__
+    // macOS: application data and settings, installed applications, the
+    // Trash (covered by quick scan) and media libraries.
+    "Library", "Applications", ".Trash", "Movies",
+#endif
 };
 
 struct JunkMeta {

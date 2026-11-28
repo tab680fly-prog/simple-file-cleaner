@@ -17,6 +17,12 @@
 #include <unistd.h>
 #endif
 
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+
+#include <fstream>
+#endif
+
 namespace fc {
 
 // ---------------------------------------------------------------------------
@@ -46,6 +52,11 @@ std::string path_key(const fs::path &p) {
     std::string s = path_str(fs::path(w));
 #else
     std::string s = n.string();
+#ifdef __APPLE__
+    // ASCII only: bytes of multi-byte UTF-8 sequences are left alone.
+    for (char &c : s)
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+#endif
 #endif
     strip_trailing_sep(s);
     return s;
@@ -87,6 +98,8 @@ fs::path settings_file() {
     fs::path base = env_path("APPDATA");
     if (base.empty()) base = home_dir() / "AppData" / "Roaming";
     return base / "FileCleaner" / "settings.json";
+#elif defined(__APPLE__)
+    return home_dir() / "Library" / "Application Support" / "FileCleaner" / "settings.json";
 #else
     return home_dir() / ".config" / "filecleaner.json";
 #endif
@@ -97,6 +110,8 @@ fs::path history_file() {
     fs::path base = env_path("LOCALAPPDATA");
     if (base.empty()) base = home_dir() / "AppData" / "Local";
     return base / "FileCleaner" / "history.json";
+#elif defined(__APPLE__)
+    return home_dir() / "Library" / "Application Support" / "FileCleaner" / "history.json";
 #else
     return home_dir() / ".local" / "share" / "filecleaner" / "history.json";
 #endif
@@ -170,6 +185,26 @@ const std::vector<std::string> &builtin_protected_keys() {
         add(sys_drive / L"\\System Volume Information");
         add(sys_drive / L"\\Recovery");
         add(sys_drive / L"\\Boot");
+#elif defined(__APPLE__)
+        auto add = [&](const fs::path &p) {
+            std::string k = path_key(p);
+            if (std::find(out.begin(), out.end(), k) == out.end()) out.push_back(k);
+        };
+        // The operating system and installed applications. (Top-level
+        // folders such as /usr are already protected by is_protected_path;
+        // these are listed so that nothing inside them is scanned either.)
+        for (const char *p : {"/System", "/Library", "/Applications", "/usr", "/bin", "/sbin", "/private",
+                              "/opt/homebrew", "/usr/local", "/cores"})
+            add(p);
+        const fs::path home = home_dir();
+        add(home / "Applications");
+        // Personal data, settings and cloud-synced files in ~/Library.
+        // Only its cache, log and developer folders are ever offered.
+        for (const char *sub : {"Mobile Documents", "CloudStorage", "Mail", "Messages", "Photos", "Keychains",
+                                "Containers", "Group Containers", "Preferences", "Calendars", "Safari",
+                                "Accounts", "Cookies", "Application Support/MobileSync",
+                                "Application Support/AddressBook", "Developer/Xcode/Archives"})
+            add(home / "Library" / sub);
 #endif
         return out;
     }();
@@ -339,8 +374,66 @@ std::vector<fs::path> trash_dirs() {
         if (fs::is_directory(bin, ec)) out.push_back(bin);
     }
     return out;
+#elif defined(__APPLE__)
+    // Reading ~/.Trash requires Full Disk Access on macOS 10.15 and later;
+    // without it the folder simply appears empty.
+    return {home_dir() / ".Trash"};
 #else
     return {home_dir() / ".local/share/Trash/files", home_dir() / ".local/share/Trash/info"};
+#endif
+}
+
+// ---------------------------------------------------------------------------
+// macOS application bundle
+// ---------------------------------------------------------------------------
+
+void prepare_bundle_environment() {
+#ifdef __APPLE__
+    // The executable lives in FileCleaner.app/Contents/MacOS/.
+    std::uint32_t size = 0;
+    _NSGetExecutablePath(nullptr, &size);
+    std::string buf(size, '\0');
+    if (_NSGetExecutablePath(buf.data(), &size) != 0) return;
+    buf.resize(std::strlen(buf.c_str()));
+    std::error_code ec;
+    fs::path exe = fs::weakly_canonical(fs::path(buf), ec);
+    if (ec) return;
+    const fs::path resources = exe.parent_path().parent_path() / "Resources";
+    if (exe.parent_path().filename() != "MacOS" || !fs::is_directory(resources / "share", ec)) return;
+
+    const fs::path share = resources / "share";
+    setenv("XDG_DATA_DIRS", path_str(share).c_str(), 1);
+    setenv("GSETTINGS_SCHEMA_DIR", path_str(share / "glib-2.0" / "schemas").c_str(), 1);
+    setenv("GTK_DATA_PREFIX", path_str(resources).c_str(), 1);
+    setenv("GTK_EXE_PREFIX", path_str(resources).c_str(), 1);
+    // Ignore any GTK modules or themes from a Homebrew installation.
+    unsetenv("GTK_PATH");
+    unsetenv("GIO_EXTRA_MODULES");
+
+    // GdkPixbuf's loader cache must contain absolute paths, and the bundle
+    // can be moved anywhere, so it is written here at every launch.
+    const fs::path loaders = resources / "lib" / "gdk-pixbuf-2.0" / "2.10.0" / "loaders";
+    fs::path svg_loader;
+    for (const char *name : {"libpixbufloader_svg.so", "libpixbufloader-svg.so", "libpixbufloader_svg.dylib",
+                             "libpixbufloader-svg.dylib"})
+        if (fs::exists(loaders / name, ec)) svg_loader = loaders / name;
+    if (svg_loader.empty()) return;
+
+    const fs::path cache_dir = home_dir() / "Library" / "Caches" / "io.github.filecleaner";
+    fs::create_directories(cache_dir, ec);
+    const fs::path cache = cache_dir / "loaders.cache";
+    {
+        std::ofstream f(cache, std::ios::binary | std::ios::trunc);
+        if (!f) return;
+        f << '"' << path_str(svg_loader) << "\"\n"
+          << "\"svg\" 6 \"gdk-pixbuf\" \"Scalable Vector Graphics\" \"LGPL\"\n"
+          << "\"image/svg+xml\" \"image/svg\" \"image/svg-xml\" \"image/vnd.adobe.svg+xml\" \"text/xml-svg\" "
+             "\"image/svg+xml-compressed\" \"\"\n"
+          << "\"svg\" \"svgz\" \"svg.gz\" \"\"\n"
+          << "\" <svg\" \"*    \" 100\n"
+          << "\" <!DOCTYPE svg\" \"*             \" 100\n\n";
+    }
+    setenv("GDK_PIXBUF_MODULE_FILE", path_str(cache).c_str(), 1);
 #endif
 }
 

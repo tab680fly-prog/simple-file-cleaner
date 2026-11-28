@@ -50,7 +50,8 @@ if(WIN32)
 endif()
 
 install(TARGETS file-cleaner RUNTIME DESTINATION bin)
-if(WIN32)
+# Windows and macOS are packaged by build-windows.sh and build-macos.sh.
+if(WIN32 OR APPLE)
   return()
 endif()
 install(FILES io.github.filecleaner.desktop DESTINATION ${CMAKE_INSTALL_PREFIX}/share/applications)

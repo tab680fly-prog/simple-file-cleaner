@@ -60,7 +60,7 @@ bool path_gone(const fs::path &p) {
 const char *const FIRST_RUN_CANDIDATES[] = {
     "Desktop", "Documents", "Pictures", "Music",    "Videos",      "Projects", "projects",
     "src",     "code",      "Code",     "dev",      "Development", "workspace", "repos",
-    "source",  "OneDrive",
+    "source",  "OneDrive", "Movies",
 };
 
 }  // namespace
@@ -239,6 +239,7 @@ GtkWidget *FileCleanerWindow::build_start_page() {
     static const Option options[] = {
         {"win.scan-quick", "edit-find-symbolic", "Quick Scan",
          IS_WINDOWS ? "The Recycle Bin, temporary files, application caches and large, unused downloads"
+         : IS_MACOS ? "The Trash, application and browser caches, Xcode data, logs and large, unused downloads"
                     : "The Trash, application caches, logs and large, unused downloads"},
         {"win.scan-deep", "drive-harddisk-symbolic", "Deep Scan",
          "Everything in Quick Scan, plus development files throughout your home folder"},
@@ -311,8 +312,9 @@ void FileCleanerWindow::install_actions(AdwApplication *app) {
         g_object_unref(quit);
     }
 
-    static const char *const prefs_accels[] = {"<Control>comma", nullptr};
-    static const char *const quit_accels[] = {"<Control>q", nullptr};
+    // <Primary> is Ctrl on Linux and Windows, and Command on macOS.
+    static const char *const prefs_accels[] = {"<Primary>comma", nullptr};
+    static const char *const quit_accels[] = {"<Primary>q", nullptr};
     gtk_application_set_accels_for_action(GTK_APPLICATION(app), "win.preferences", prefs_accels);
     gtk_application_set_accels_for_action(GTK_APPLICATION(app), "app.quit", quit_accels);
 }
@@ -970,7 +972,7 @@ void FileCleanerWindow::start_delete(std::vector<std::pair<fs::path, std::uint64
         paths.insert(paths.end(), companions.begin(), companions.end());
 
         DeleteResult result = delete_direct(paths);
-        if (!IS_WINDOWS && !result.permission_failed.empty() && !running_as_admin()) {
+        if (IS_LINUX && !result.permission_failed.empty() && !running_as_admin()) {
             DeleteResult pk = delete_with_pkexec(result.permission_failed);
             result.deleted_count += pk.deleted_count;
             result.errors.insert(result.errors.end(), pk.errors.begin(), pk.errors.end());
@@ -979,6 +981,10 @@ void FileCleanerWindow::start_delete(std::vector<std::pair<fs::path, std::uint64
                 result.errors.push_back(display_path(p) + (IS_WINDOWS ? ": Access denied. Some items can only be "
                                                                         "deleted when File Cleaner is run as an "
                                                                         "administrator."
+                                                           : IS_MACOS ? ": Operation not permitted. macOS may "
+                                                                        "require File Cleaner to have Full Disk "
+                                                                        "Access (System Settings › Privacy & "
+                                                                        "Security) to delete this item."
                                                                       : ": Permission denied"));
         }
 
