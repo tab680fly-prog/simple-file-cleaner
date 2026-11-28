@@ -68,6 +68,8 @@ fi
 mkdir -p "$RES/$LOADER_REL"
 cp "$LOADER_SRC" "$RES/$LOADER_REL/"
 LOADER="$RES/$LOADER_REL/$(basename "$LOADER_SRC")"
+chmod u+w "$LOADER"
+install_name_tool -id "@executable_path/../Resources/$LOADER_REL/$(basename "$LOADER_SRC")" "$LOADER" 2>/dev/null
 
 # Copy every Homebrew library the executable and the loader depend on into
 # Contents/Frameworks, and point them at those copies.
