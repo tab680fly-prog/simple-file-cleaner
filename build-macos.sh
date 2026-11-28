@@ -83,8 +83,10 @@ mkdir -p "$RES/share/glib-2.0/schemas"
 cp "$BREW"/share/glib-2.0/schemas/*.xml "$RES/share/glib-2.0/schemas/"
 "$BREW/bin/glib-compile-schemas" "$RES/share/glib-2.0/schemas"
 mkdir -p "$RES/share/icons"
-cp -R "$(brew --prefix adwaita-icon-theme)/share/icons/Adwaita" "$RES/share/icons/"
-cp -R "$BREW/share/icons/hicolor" "$RES/share/icons/"
+# -L: Homebrew's share/ folders are mostly symlinks into its Cellar, and a
+# signed app must not contain links that point outside it.
+cp -RL "$(brew --prefix adwaita-icon-theme)/share/icons/Adwaita" "$RES/share/icons/"
+cp -RL "$BREW/share/icons/hicolor" "$RES/share/icons/"
 mkdir -p "$RES/share/icons/hicolor/scalable/apps"
 cp io.github.filecleaner.svg "$RES/share/icons/hicolor/scalable/apps/"
 "$BREW/bin/gtk4-update-icon-cache" -q -t -f "$RES/share/icons/Adwaita" 2>/dev/null || true
@@ -144,7 +146,17 @@ cp LICENSE "$RES/LICENSE.txt"
 find "$APP/Contents/Frameworks" "$RES/lib" -type f \( -name '*.dylib' -o -name '*.so' \) -print0 |
   xargs -0 codesign --force --sign - --timestamp=none
 codesign --force --sign - --timestamp=none "$APP"
-codesign --verify --strict "$APP"
+# Any symlink left in the bundle must point inside it.
+if find "$APP" -type l | grep -q .; then
+  find "$APP" -type l -print0 | while IFS= read -r -d '' link; do
+    target="$(cd "$(dirname "$link")" && realpath "$(readlink "$link")" 2>/dev/null || true)"
+    case "$target" in
+      "$APP"/*) ;;
+      *) echo "Symlink points outside the app: $link -> $(readlink "$link")" >&2 ;;
+    esac
+  done
+fi
+codesign --verify --strict --verbose=2 "$APP"
 
 (cd "$DIST" && ditto -c -k --sequesterRsrc --keepParent FileCleaner.app "$(basename "$ZIP")")
 
