@@ -1,9 +1,11 @@
 name: Release
 
-# Pushing a tag such as v1.4.0 builds the macOS and Windows versions and
-# publishes them as a GitHub release, using .github/release-notes/<tag>.md
-# as the description.
+# Publishing a release on GitHub with a tag such as v1.4.0 (or pushing
+# such a tag) builds the macOS and Windows versions and attaches them to the
+# release, using .github/release-notes/<tag>.md as its description.
 on:
+  release:
+    types: [published]
   push:
     tags: ["v*"]
     # Changes to this file or the build scripts on a branch are test-built,
@@ -15,6 +17,11 @@ on:
 
 permissions:
   contents: write
+
+# Publishing a release with a new tag also pushes that tag: run once per tag.
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
 
 jobs:
   macos:
@@ -82,7 +89,12 @@ jobs:
             exit 1
           fi
           sed "s/@MIN_MACOS@/$(cat assets/min-macos.txt)/g" "$notes" > notes.md
-          gh release create "$TAG" assets/*.zip \
-            --title "File Cleaner ${TAG#v}" \
-            --notes-file notes.md \
-            --verify-tag
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" assets/*.zip --clobber
+            gh release edit "$TAG" --title "File Cleaner ${TAG#v}" --notes-file notes.md
+          else
+            gh release create "$TAG" assets/*.zip \
+              --title "File Cleaner ${TAG#v}" \
+              --notes-file notes.md \
+              --verify-tag
+          fi
